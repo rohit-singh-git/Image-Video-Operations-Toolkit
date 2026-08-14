@@ -1,0 +1,70 @@
+[project]
+name = "image-operations"
+version = "1.0.0"
+description = "Personal image/video management toolkit: separate, dedupe, rename, effects, and optional face sorting/clustering"
+requires-python = ">=3.10"
+dependencies = [
+    "opencv-python-headless>=4.9",
+    "pillow>=10.0",
+    "imagehash>=4.3",
+    "streamlit>=1.38",
+]
+
+[project.optional-dependencies]
+# Only needed for face_sort.py / face_cluster.py. Install with: uv sync --extra faces
+# NOTE: torch's PyPI wheel is CPU-only. This config points torch at PyTorch's own
+# CUDA 12.4 index instead, so `uv sync --extra faces` gets the GPU-enabled build.
+# If your system has a different CUDA driver version, change cu124 below to match
+# (cu121, cu126, etc. — see https://pytorch.org/get-started/locally/), or run
+# `python check_gpu.py` after install to confirm it actually picked up CUDA.
+faces = [
+    "insightface>=0.7.3",
+    # Pinned: unpinned onnxruntime-gpu can resolve to a build compiled against a
+    # newer CUDA major version (e.g. CUDA 13's cublasLt64_13.dll) than what you
+    # actually have — causing "Error loading ... which depends on
+    # cublasLt64_13.dll which is missing" and a silent fallback to CPU.
+    # This version targets CUDA 12.x, matching the torch index below.
+    "onnxruntime-gpu==1.19.2; sys_platform != 'darwin'",
+    "onnxruntime>=1.17; sys_platform == 'darwin'",
+    # onnxruntime-gpu's pip wheel does NOT bundle the CUDA/cuDNN DLLs itself
+    # (unlike torch, which does) — it expects them to already be present. These
+    # nvidia-*-cu12 wheels install those exact DLLs so you don't need a separate
+    # system-wide CUDA Toolkit install.
+    "nvidia-cublas-cu12==12.4.*; sys_platform != 'darwin'",
+    "nvidia-cudnn-cu12==9.*; sys_platform != 'darwin'",
+    "faiss-cpu>=1.7.4",
+    "torch>=2.6",
+    "numpy>=1.24,<3",
+    "tqdm>=4.66",
+]
+
+[tool.uv]
+package = false
+
+# insightface unconditionally depends on plain "onnxruntime" internally, regardless
+# of platform. Without this override, uv installs BOTH onnxruntime and
+# onnxruntime-gpu side by side on non-macOS systems — they're different package
+# names to the resolver, so declaring onnxruntime-gpu above doesn't stop
+# insightface's own dependency from also being pulled in. Whichever one gets
+# imported by onnxruntime's dispatch logic then silently decides whether you get
+# CPU or GPU, which is exactly the flaky "GPU installed but not used" bug.
+#
+# This override rewrites EVERY occurrence of "onnxruntime" anywhere in the
+# dependency graph (no matter how deep) to only apply on macOS — the same
+# platform split used for our own explicit onnxruntime/onnxruntime-gpu entries
+# above — so on Linux/Windows only onnxruntime-gpu ever gets installed.
+override-dependencies = [
+    "onnxruntime; sys_platform == 'darwin'",
+]
+
+[tool.uv.sources]
+# Only applies on non-macOS (macOS has no CUDA support; torch there uses MPS/CPU
+# and should come from the normal PyPI wheel instead).
+torch = [
+    { index = "pytorch-cu124", marker = "sys_platform != 'darwin'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu124"
+url = "https://download.pytorch.org/whl/cu124"
+explicit = true
